@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CI Time Budget Analyzer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #ffffff;
+    --bg2: #f5f5f3;
+    --bg3: #eeede9;
+    --text: #1a1a18;
+    --text2: #5f5e5a;
+    --text3: #888780;
+    --border: rgba(0,0,0,0.12);
+    --border2: rgba(0,0,0,0.22);
+    --red: #E24B4A;
+    --amber: #BA7517;
+    --green: #3B6D11;
+    --blue: #185FA5;
+    --teal: #0F6E56;
+    --gray: #5F5E5A;
+    --radius: 8px;
+    --radius-lg: 12px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1a;
+      --bg2: #252522;
+      --bg3: #2e2e2b;
+      --text: #f0efe9;
+      --text2: #b4b2a9;
+      --text3: #888780;
+      --border: rgba(255,255,255,0.1);
+      --border2: rgba(255,255,255,0.2);
+      --red: #F09595;
+      --amber: #FAC775;
+      --green: #C0DD97;
+      --blue: #85B7EB;
+      --teal: #5DCAA5;
+    }
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 2rem;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  .app { max-width: 900px; margin: 0 auto; }
+
+  .header { margin-bottom: 2rem; }
+  .header h1 { font-size: 22px; font-weight: 500; margin-bottom: 4px; }
+  .header p { font-size: 14px; color: var(--text2); }
+
+  .search-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 2rem;
+    align-items: stretch;
+  }
+
+  .repo-input {
+    flex: 1;
+    padding: 10px 14px;
+    font-size: 15px;
+    border: 0.5px solid var(--border2);
+    border-radius: var(--radius);
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .repo-input:focus { border-color: var(--blue); }
+  .repo-input::placeholder { color: var(--text3); }
+
+  .quick-btns {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 1.25rem;
+  }
+  .quick-btn {
+    font-size: 12px;
+    padding: 5px 12px;
+    border-radius: var(--radius);
+    border: 0.5px solid var(--border);
+    background: var(--bg2);
+    color: var(--text2);
+    cursor: pointer;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    transition: all 0.12s;
+  }
+  .quick-btn:hover { background: var(--bg3); color: var(--text); border-color: var(--border2); }
+
+  .analyze-btn {
+    padding: 10px 22px;
+    font-size: 15px;
+    border-radius: var(--radius);
+    border: 0.5px solid var(--border2);
+    background: var(--text);
+    color: var(--bg);
+    cursor: pointer;
+    font-weight: 500;
+    transition: opacity 0.15s;
+    white-space: nowrap;
+  }
+  .analyze-btn:hover { opacity: 0.85; }
+  .analyze-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .status {
+    font-size: 13px;
+    color: var(--text2);
+    margin-bottom: 1.5rem;
+    min-height: 20px;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+  }
+  .status.error { color: var(--red); }
+
+  .results { display: none; }
+  .results.visible { display: block; }
+
+  .workflow-selector {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 1.5rem;
+  }
+  .wf-btn {
+    font-size: 12px;
+    padding: 5px 12px;
+    border-radius: var(--radius);
+    border: 0.5px solid var(--border);
+    background: var(--bg2);
+    color: var(--text2);
+    cursor: pointer;
+    transition: all 0.12s;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wf-btn:hover { background: var(--bg3); color: var(--text); }
+  .wf-btn.active { background: var(--bg3); color: var(--text); border-color: var(--border2); }
+
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 1.5rem;
+  }
+
+  .metric-card {
+    background: var(--bg2);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  .metric-label {
+    font-size: 11px;
+    color: var(--text3);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    margin-bottom: 6px;
+  }
+  .metric-value {
+    font-size: 24px;
+    font-weight: 500;
+    color: var(--text);
+    line-height: 1;
+  }
+  .metric-value.warn { color: var(--amber); }
+  .metric-value.danger { color: var(--red); }
+  .metric-value.good { color: var(--green); }
+  .metric-sub {
+    font-size: 11px;
+    color: var(--text3);
+    margin-top: 5px;
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .card {
+    background: var(--bg);
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.25rem;
+  }
+
+  .card-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text3);
+    margin-bottom: 1rem;
+  }
+
+  .phase-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 7px;
+  }
+  .phase-name {
+    font-size: 12px;
+    color: var(--text2);
+    width: 130px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .phase-track {
+    flex: 1;
+    height: 20px;
+    background: var(--bg2);
+    border-radius: 3px;
+    overflow: hidden;
+    position: relative;
+  }
+  .phase-fill {
+    height: 100%;
+    border-radius: 3px;
+    position: absolute;
+    left: 0;
+    top: 0;
+    transition: width 0.5s ease;
+  }
+  .phase-val {
+    font-size: 11px;
+    color: var(--text2);
+    width: 44px;
+    text-align: right;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+  }
+  .phase-pct {
+    font-size: 11px;
+    color: var(--text3);
+    width: 32px;
+    text-align: right;
+    flex-shrink: 0;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+  }
+
+  .divider { height: 0.5px; background: var(--border); margin: 1.25rem 0; }
+
+  .run-table-wrap {
+    margin-bottom: 1.5rem;
+  }
+  .run-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .run-table th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text3);
+    padding: 0 8px 8px 0;
+    border-bottom: 0.5px solid var(--border);
+  }
+  .run-table td {
+    padding: 8px 8px 8px 0;
+    border-bottom: 0.5px solid var(--border);
+    color: var(--text2);
+    vertical-align: middle;
+  }
+  .run-table tr:last-child td { border-bottom: none; }
+  .run-table td.mono { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; }
+
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: 500;
+  }
+  .badge-success { background: #EAF3DE; color: #27500A; }
+  .badge-fail { background: #FCEBEB; color: #791F1F; }
+  .badge-skip { background: var(--bg2); color: var(--text3); }
+
+  @media (prefers-color-scheme: dark) {
+    .badge-success { background: #173404; color: #C0DD97; }
+    .badge-fail { background: #501313; color: #F7C1C1; }
+  }
+
+  .insight-list { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .insight-item {
+    font-size: 13px;
+    color: var(--text2);
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    border-left: 3px solid var(--border2);
+    background: var(--bg2);
+    line-height: 1.5;
+  }
+  .insight-item strong { color: var(--text); font-weight: 500; }
+
+  .legend {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 1rem;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text2);
+  }
+  .legend-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+  .legend-name { flex: 1; }
+  .legend-val {
+    color: var(--text);
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: 11px;
+  }
+
+  .donut-wrap {
+    position: relative;
+    width: 140px;
+    height: 140px;
+    margin: 0 auto 1rem;
+  }
+  .donut-center {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    pointer-events: none;
+  }
+  .donut-center .big { font-size: 22px; font-weight: 500; color: var(--text); }
+  .donut-center .lbl { font-size: 10px; color: var(--text3); text-transform: uppercase; letter-spacing: 0.05em; }
+
+  .tail-section { margin-bottom: 1.5rem; }
+  .tail-bars { display: flex; flex-direction: column; gap: 6px; }
+  .tail-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .tail-label { width: 90px; color: var(--text3); flex-shrink: 0; }
+  .tail-bar-track {
+    flex: 1;
+    height: 14px;
+    background: var(--bg2);
+    border-radius: 2px;
+    overflow: hidden;
+    position: relative;
+  }
+  .tail-bar-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+    border-radius: 2px;
+  }
+  .tail-val { width: 50px; text-align: right; color: var(--text2); font-family: 'SF Mono','Fira Code',monospace; font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="header">
+    <h1>CI Time Budget Analyzer</h1>
+    <p>Fetch real workflow run data from any public GitHub repository and see where your pipeline time actually goes.</p>
+  </div>
+
+  <div class="search-row">
+    <input class="repo-input" id="repoInput" type="text" placeholder="owner/repo  e.g. vercel/next.js" />
+    <button class="analyze-btn" id="analyzeBtn" onclick="analyze()">Analyze</button>
+  </div>
+
+  <div class="quick-btns">
+    <button class="quick-btn" onclick="setRepo('stmcallister/ci-performance-demo')">stmcallister/ci-performance-demo</button>
+    <button class="quick-btn" onclick="setRepo('vercel/next.js')">vercel/next.js</button>
+    <button class="quick-btn" onclick="setRepo('facebook/react')">facebook/react</button>
+    <button class="quick-btn" onclick="setRepo('cli/cli')">cli/cli</button>
+    <button class="quick-btn" onclick="setRepo('tailwindlabs/tailwindcss')">tailwindlabs/tailwindcss</button>
+    <button class="quick-btn" onclick="setRepo('vitejs/vite')">vitejs/vite</button>
+    <button class="quick-btn" onclick="setRepo('prettier/prettier')">prettier/prettier</button>
+  </div>
+
+  <div style="display:flex; align-items:center; gap:10px; margin-bottom:1rem;">
+    <input type="password" id="tokenInput" placeholder="GitHub personal access token (optional — paste to avoid rate limits)"
+      style="flex:1; padding:8px 12px; font-size:13px; border:0.5px solid var(--border2); border-radius:var(--radius); background:var(--bg); color:var(--text); font-family:monospace; outline:none;" />
+    <span id="tokenStatus" style="font-size:12px; color:var(--text3); white-space:nowrap;"></span>
+  </div>
+
+  <div class="status" id="status"></div>
+
+  <div class="results" id="results">
+
+    <div class="workflow-selector" id="workflowSelector"></div>
+
+    <div class="metric-grid" id="metricGrid"></div>
+
+    <div class="two-col">
+      <div class="card">
+        <div class="card-label">time distribution</div>
+        <div class="donut-wrap">
+          <canvas id="donutChart" width="140" height="140" role="img" aria-label="Donut chart showing distribution of CI pipeline time across workflow steps"></canvas>
+          <div class="donut-center">
+            <div class="big" id="donutPct">—</div>
+            <div class="lbl">overhead</div>
+          </div>
+        </div>
+        <div class="legend" id="donutLegend"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-label">step breakdown (avg across runs)</div>
+        <div id="phaseRows"></div>
+      </div>
+    </div>
+
+    <div class="card tail-section">
+      <div class="card-label">build time distribution — last 25 runs</div>
+      <div style="position: relative; width: 100%; height: 180px;">
+        <canvas id="histChart" role="img" aria-label="Bar chart showing distribution of CI build durations across recent runs">Build time distribution across recent runs.</canvas>
+      </div>
+    </div>
+
+    <div class="run-table-wrap card" style="margin-bottom: 1.5rem;">
+      <div class="card-label">recent runs</div>
+      <table class="run-table">
+        <thead>
+          <tr>
+            <th>Run</th>
+            <th>Branch</th>
+            <th>Status</th>
+            <th>Duration</th>
+            <th>Queued</th>
+            <th>Started</th>
+          </tr>
+        </thead>
+        <tbody id="runTableBody"></tbody>
+      </table>
+    </div>
+
+    <div class="card-label">key insights</div>
+    <ul class="insight-list" id="insightList"></ul>
+
+  </div>
+</div>
+
+<script>
+const STEP_COLORS = {
+  setup:  { color: '#BA7517', label: 'Setup / init' },
+  test:   { color: '#1D9E75', label: 'Test execution' },
+  build:  { color: '#185FA5', label: 'Build' },
+  lint:   { color: '#7F77DD', label: 'Lint / check' },
+  deploy: { color: '#D85A30', label: 'Deploy' },
+  other:  { color: '#888780', label: 'Other steps' },
+};
+
+let donutChart = null;
+let histChart = null;
+let allWorkflows = [];
+let allRuns = [];
+let activeWfId = null;
+
+function setRepo(slug) {
+  document.getElementById('repoInput').value = slug;
+}
+
+function fmt(sec) {
+  if (!sec || sec <= 0) return '—';
+  sec = Math.round(sec);
+  if (sec < 60) return sec + 's';
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return s === 0 ? m + 'm' : m + 'm ' + s + 's';
+}
+
+function pct(val, total) {
+  if (!total) return '0%';
+  return Math.round((val / total) * 100) + '%';
+}
+
+function classifyStep(name) {
+  const n = name.toLowerCase();
+  if (/set.?up|install|checkout|init|bootstrap|restore|cache/.test(n)) return 'setup';
+  if (/test|jest|vitest|pytest|spec|rspec|mocha|cypress|playwright/.test(n)) return 'test';
+  if (/build|compile|bundle|webpack|tsc|next build|turbo/.test(n)) return 'build';
+  if (/lint|format|prettier|eslint|stylelint|check/.test(n)) return 'lint';
+  if (/deploy|publish|release|upload|push/.test(n)) return 'deploy';
+  return 'other';
+}
+
+function setStatus(msg, isError) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = 'status' + (isError ? ' error' : '');
+}
+
+async function fetchJSON(url) {
+  const token = document.getElementById('tokenInput').value.trim();
+  const headers = { 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  const res = await fetch(url, { headers });
+  if (res.status === 403 || res.status === 429) {
+    const remaining = res.headers.get('x-ratelimit-remaining');
+    if (remaining === '0') throw new Error('GitHub rate limit reached. Paste a personal access token above to get 5,000 requests/hour.');
+  }
+  if (!res.ok) throw new Error(`GitHub API ${res.status}: ${res.statusText}`);
+  return res.json();
+}
+
+async function analyze() {
+  const slug = document.getElementById('repoInput').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '');
+  if (!slug || !slug.includes('/')) {
+    setStatus('Please enter a valid owner/repo slug.', true);
+    return;
+  }
+
+  document.getElementById('analyzeBtn').disabled = true;
+  document.getElementById('results').classList.remove('visible');
+  setStatus('Fetching workflows for ' + slug + '…');
+
+  try {
+    const wfData = await fetchJSON(`https://api.github.com/repos/${slug}/actions/workflows?per_page=20`);
+    if (!wfData.workflows || wfData.workflows.length === 0) {
+      setStatus('No workflows found. The repo may be private or have no Actions configured.', true);
+      document.getElementById('analyzeBtn').disabled = false;
+      return;
+    }
+
+    allWorkflows = wfData.workflows.filter(w => w.state === 'active');
+    if (allWorkflows.length === 0) allWorkflows = wfData.workflows;
+
+    // Sort workflows by most recently updated to surface active ones first
+    allWorkflows.sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0));
+
+    renderWorkflowSelector(slug, allWorkflows);
+    await loadWorkflow(slug, allWorkflows[0].id, allWorkflows[0].name);
+
+  } catch(e) {
+    setStatus('Error: ' + e.message + ' — check the repo name and try again.', true);
+  }
+  document.getElementById('analyzeBtn').disabled = false;
+}
+
+function renderWorkflowSelector(slug, workflows) {
+  const sel = document.getElementById('workflowSelector');
+  sel.innerHTML = '';
+  workflows.forEach((wf, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'wf-btn' + (i === 0 ? ' active' : '');
+    btn.textContent = wf.name;
+    btn.title = wf.name;
+    btn.onclick = async () => {
+      document.querySelectorAll('.wf-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      await loadWorkflow(slug, wf.id, wf.name);
+    };
+    sel.appendChild(btn);
+  });
+}
+
+async function loadWorkflow(slug, wfId, wfName) {
+  activeWfId = wfId;
+  setStatus('Fetching runs for "' + wfName + '"…');
+
+  try {
+    // Fetch without status filter — more reliable across repo types
+    const runsData = await fetchJSON(
+      `https://api.github.com/repos/${slug}/actions/workflows/${wfId}/runs?per_page=50`
+    );
+
+    const runs = (runsData.workflow_runs || []).filter(r => r.conclusion !== null && r.conclusion !== 'skipped');
+    if (runs.length === 0) {
+      // Try fetching all runs across all workflows as a fallback
+      setStatus('No completed runs for "' + wfName + '" — trying repo-wide runs…');
+      const allRunsData = await fetchJSON(
+        `https://api.github.com/repos/${slug}/actions/runs?per_page=50`
+      );
+      const fallbackRuns = (allRunsData.workflow_runs || []).filter(r => r.conclusion !== null && r.conclusion !== 'skipped');
+      if (fallbackRuns.length === 0) {
+        setStatus('No completed runs found. The repo may have no recent CI activity.', true);
+        return;
+      }
+      allRuns = fallbackRuns.slice(0, 25);
+      setStatus('Fetching job-level timing for ' + allRuns.length + ' runs…');
+      const jobSamples = await Promise.all(
+        allRuns.slice(0, 10).map(r =>
+          fetchJSON(`https://api.github.com/repos/${slug}/actions/runs/${r.id}/jobs?per_page=50`)
+            .then(d => ({ runId: r.id, jobs: d.jobs || [] }))
+            .catch(() => ({ runId: r.id, jobs: [] }))
+        )
+      );
+      setStatus('');
+      renderResults(slug, allRuns, jobSamples, 'All workflows (fallback)');
+      document.getElementById('results').classList.add('visible');
+      return;
+    }
+
+    allRuns = runs.slice(0, 25);
+    setStatus('Fetching job-level timing for ' + runs.length + ' runs…');
+
+    const jobSamples = await Promise.all(
+      runs.slice(0, 10).map(r =>
+        fetchJSON(`https://api.github.com/repos/${slug}/actions/runs/${r.id}/jobs?per_page=50`)
+          .then(d => ({ runId: r.id, jobs: d.jobs || [] }))
+          .catch(() => ({ runId: r.id, jobs: [] }))
+      )
+    );
+
+    setStatus('');
+    renderResults(slug, runs, jobSamples, wfName);
+    document.getElementById('results').classList.add('visible');
+
+  } catch(e) {
+    setStatus('Error loading runs: ' + e.message, true);
+  }
+}
+
+function renderResults(slug, runs, jobSamples, wfName) {
+  const durations = runs.map(r => {
+    if (!r.created_at || !r.updated_at) return null;
+    return (new Date(r.updated_at) - new Date(r.created_at)) / 1000;
+  }).filter(d => d && d > 0 && d < 7200);
+
+  const queueTimes = runs.map(r => {
+    if (!r.created_at || !r.run_started_at) return null;
+    const q = (new Date(r.run_started_at) - new Date(r.created_at)) / 1000;
+    return (q >= 0 && q < 3600) ? q : null;
+  }).filter(d => d !== null);
+
+  const avgDur = durations.length ? durations.reduce((a,b) => a+b, 0) / durations.length : 0;
+  const p95Dur = durations.length ? [...durations].sort((a,b)=>a-b)[Math.floor(durations.length * 0.95)] : 0;
+  const avgQueue = queueTimes.length ? queueTimes.reduce((a,b)=>a+b,0) / queueTimes.length : null;
+  const successRate = Math.round((runs.filter(r => r.conclusion === 'success').length / runs.length) * 100);
+
+  document.getElementById('metricGrid').innerHTML = `
+    <div class="metric-card">
+      <div class="metric-label">avg duration</div>
+      <div class="metric-value">${fmt(avgDur)}</div>
+      <div class="metric-sub">across ${runs.length} runs</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">p95 duration</div>
+      <div class="metric-value ${p95Dur > avgDur * 1.5 ? 'warn' : ''}">${fmt(p95Dur)}</div>
+      <div class="metric-sub">slowest 5% of runs</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">avg queue time</div>
+      <div class="metric-value ${avgQueue === null ? '' : avgQueue > 30 ? 'danger' : avgQueue > 10 ? 'warn' : 'good'}">${avgQueue === null ? 'N/A' : fmt(avgQueue)}</div>
+      <div class="metric-sub">${avgQueue === null ? 'not exposed by this repo' : 'before runner starts'}</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">success rate</div>
+      <div class="metric-value ${successRate < 70 ? 'danger' : successRate < 85 ? 'warn' : 'good'}">${successRate}%</div>
+      <div class="metric-sub">${runs.filter(r=>r.conclusion==='success').length} of ${runs.length} passed</div>
+    </div>
+  `;
+
+  const stepTotals = {};
+  const stepCounts = {};
+  jobSamples.forEach(({ jobs }) => {
+    jobs.forEach(job => {
+      (job.steps || []).forEach(step => {
+        if (!step.started_at || !step.completed_at) return;
+        const dur = (new Date(step.completed_at) - new Date(step.started_at)) / 1000;
+        if (dur <= 0 || dur > 3600) return;
+        const cat = classifyStep(step.name);
+        stepTotals[cat] = (stepTotals[cat] || 0) + dur;
+        stepCounts[cat] = (stepCounts[cat] || 0) + 1;
+      });
+    });
+  });
+
+  const stepAvgs = {};
+  Object.keys(stepTotals).forEach(k => {
+    stepAvgs[k] = stepTotals[k] / (jobSamples.filter(s => s.jobs.length > 0).length || 1);
+  });
+
+  const totalStepTime = Object.values(stepAvgs).reduce((a,b) => a+b, 0);
+  const setupTime = stepAvgs.setup || 0;
+  const nonWorkTime = setupTime + (stepAvgs.other || 0);
+  const overheadPct = totalStepTime > 0 ? Math.round((nonWorkTime / totalStepTime) * 100) : 0;
+
+  renderDonut(stepAvgs, totalStepTime, overheadPct);
+  renderPhaseRows(stepAvgs, totalStepTime);
+  renderHistogram(durations);
+  renderRunTable(runs);
+  renderInsights(slug, wfName, avgDur, p95Dur, avgQueue, successRate, stepAvgs, totalStepTime, runs);
+}
+
+function renderDonut(stepAvgs, total, overheadPct) {
+  const cats = Object.keys(stepAvgs).filter(k => stepAvgs[k] > 0);
+  const data = cats.map(k => Math.round(stepAvgs[k]));
+  const colors = cats.map(k => STEP_COLORS[k]?.color || '#888');
+  const labels = cats.map(k => STEP_COLORS[k]?.label || k);
+
+  document.getElementById('donutPct').textContent = overheadPct + '%';
+
+  if (donutChart) { donutChart.destroy(); donutChart = null; }
+
+  if (cats.length === 0) {
+    document.getElementById('donutLegend').innerHTML = '<div style="font-size:12px;color:var(--text3)">No step-level data available for this workflow.</div>';
+    return;
+  }
+
+  donutChart = new Chart(document.getElementById('donutChart'), {
+    type: 'doughnut',
+    data: {
+      labels,
+      datasets: [{ data, backgroundColor: colors, borderWidth: 2, borderColor: 'transparent' }]
+    },
+    options: {
+      responsive: false,
+      cutout: '68%',
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => ' ' + fmt(ctx.raw) } }
+      }
+    }
+  });
+
+  document.getElementById('donutLegend').innerHTML = cats.map(k => `
+    <div class="legend-item">
+      <div class="legend-swatch" style="background:${STEP_COLORS[k]?.color || '#888'}"></div>
+      <span class="legend-name">${STEP_COLORS[k]?.label || k}</span>
+      <span class="legend-val">${fmt(stepAvgs[k])}</span>
+    </div>
+  `).join('');
+}
+
+function renderPhaseRows(stepAvgs, total) {
+  const cats = Object.keys(stepAvgs).filter(k => stepAvgs[k] > 0)
+    .sort((a,b) => stepAvgs[b] - stepAvgs[a]);
+
+  if (cats.length === 0) {
+    document.getElementById('phaseRows').innerHTML = '<div style="font-size:12px;color:var(--text3);padding-top:8px;">Step-level timing requires job data. Some workflows may not expose this.</div>';
+    return;
+  }
+
+  document.getElementById('phaseRows').innerHTML = cats.map(k => {
+    const barPct = total > 0 ? Math.round((stepAvgs[k] / total) * 100) : 0;
+    return `
+      <div class="phase-row">
+        <div class="phase-name" title="${STEP_COLORS[k]?.label || k}">${STEP_COLORS[k]?.label || k}</div>
+        <div class="phase-track">
+          <div class="phase-fill" style="width:${barPct}%;background:${STEP_COLORS[k]?.color || '#888'}"></div>
+        </div>
+        <div class="phase-val">${fmt(stepAvgs[k])}</div>
+        <div class="phase-pct">${pct(stepAvgs[k], total)}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderHistogram(durations) {
+  if (!durations.length) return;
+
+  const max = Math.max(...durations);
+  const bucketCount = 10;
+  const bucketSize = Math.ceil(max / bucketCount);
+  const buckets = Array(bucketCount).fill(0);
+  const bucketLabels = [];
+
+  durations.forEach(d => {
+    const idx = Math.min(Math.floor(d / bucketSize), bucketCount - 1);
+    buckets[idx]++;
+  });
+
+  for (let i = 0; i < bucketCount; i++) {
+    const lo = Math.round(i * bucketSize / 60);
+    const hi = Math.round((i+1) * bucketSize / 60);
+    bucketLabels.push(lo + '–' + hi + 'm');
+  }
+
+  if (histChart) { histChart.destroy(); histChart = null; }
+
+  histChart = new Chart(document.getElementById('histChart'), {
+    type: 'bar',
+    data: {
+      labels: bucketLabels,
+      datasets: [{
+        label: 'Runs',
+        data: buckets,
+        backgroundColor: '#378ADD',
+        borderWidth: 0,
+        borderRadius: 3,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => ctx.raw + ' runs' } } },
+      scales: {
+        x: {
+          ticks: { font: { size: 11 }, color: '#888780', autoSkip: false, maxRotation: 0 },
+          grid: { display: false }
+        },
+        y: {
+          ticks: { font: { size: 11 }, color: '#888780', stepSize: 1 },
+          grid: { color: 'rgba(128,128,128,0.1)' }
+        }
+      }
+    }
+  });
+}
+
+function renderRunTable(runs) {
+  const tbody = document.getElementById('runTableBody');
+  tbody.innerHTML = runs.slice(0, 12).map(r => {
+    const dur = r.created_at && r.updated_at
+      ? (new Date(r.updated_at) - new Date(r.created_at)) / 1000
+      : null;
+    const queued = r.created_at && r.run_started_at
+      ? (new Date(r.run_started_at) - new Date(r.created_at)) / 1000
+      : null;
+    const badgeClass = r.conclusion === 'success' ? 'badge-success'
+      : r.conclusion === 'failure' ? 'badge-fail' : 'badge-skip';
+    const started = r.run_started_at ? new Date(r.run_started_at).toLocaleString(undefined, {
+      month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+    }) : '—';
+    const branch = (r.head_branch || '').slice(0, 28);
+    return `
+      <tr>
+        <td><a href="${r.html_url}" target="_blank" style="color:var(--blue);text-decoration:none;font-size:12px;">#${r.run_number}</a></td>
+        <td class="mono">${branch}</td>
+        <td><span class="badge ${badgeClass}">${r.conclusion}</span></td>
+        <td class="mono">${dur ? fmt(dur) : '—'}</td>
+        <td class="mono" style="color:${queued > 30 ? 'var(--amber)' : 'inherit'}">${queued !== null ? fmt(Math.max(0, queued)) : '—'}</td>
+        <td style="font-size:12px;color:var(--text3)">${started}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderInsights(slug, wfName, avgDur, p95Dur, avgQueue, successRate, stepAvgs, total, runs) {
+  const insights = [];
+
+  if (p95Dur > avgDur * 1.8) {
+    insights.push(`<strong>High tail latency:</strong> Your p95 run (${fmt(p95Dur)}) is ${Math.round(p95Dur/avgDur)}x your average (${fmt(avgDur)}). This means developers regularly wait far longer than they expect — investigate what causes the slowest runs.`);
+  } else {
+    insights.push(`<strong>Consistent run times:</strong> p95 (${fmt(p95Dur)}) is close to average (${fmt(avgDur)}), which suggests stable infrastructure — good. Focus on bringing the average down.`);
+  }
+
+  if (avgQueue === null) {
+    insights.push(`<strong>Queue time not available:</strong> This repo doesn't expose <code>run_started_at</code> in the GitHub API, so queue time can't be calculated. You can get this data from your CI platform's native analytics dashboard.`);
+  } else if (avgQueue > 30) {
+    insights.push(`<strong>Queue time is a problem:</strong> Runners wait an average of ${fmt(avgQueue)} before starting. Under agentic development with 5–10x PR volume, this will compound fast. Autoscaling or a larger runner pool would help immediately.`);
+  } else if (avgQueue > 10) {
+    insights.push(`<strong>Queue time is noticeable:</strong> ${fmt(avgQueue)} average queue. Not critical yet — but as PR volume grows with AI-assisted development, this is the first thing that will break.`);
+  } else {
+    insights.push(`<strong>Queue time looks healthy:</strong> Runners start in ~${fmt(avgQueue)} on average. You have headroom here, but monitor it as agentic PR volume increases.`);
+  }
+
+  if (successRate < 80) {
+    const flakyCost = Math.round((1 - successRate/100) * avgDur * runs.length / 60);
+    insights.push(`<strong>High failure rate (${successRate}%):</strong> Roughly ${flakyCost} minutes of CI time in this sample was spent on failed runs. Flaky tests or fragile builds multiply the cost of every other bottleneck.`);
+  }
+
+  const setupAvg = stepAvgs.setup || 0;
+  if (setupAvg > 60 && total > 0) {
+    insights.push(`<strong>Setup overhead is significant:</strong> ${fmt(setupAvg)} (${pct(setupAvg, total)} of step time) spent on setup and dependency install. Dependency caching could reduce this to seconds on cache hits.`);
+  }
+
+  const testAvg = stepAvgs.test || 0;
+  if (testAvg > 0 && testAvg > (avgDur * 0.5)) {
+    insights.push(`<strong>Tests dominate runtime:</strong> ${pct(testAvg, total)} of step time is test execution. This is normal but means parallelization (test sharding across multiple runners) is your highest-leverage optimization beyond infrastructure.`);
+  }
+
+  document.getElementById('insightList').innerHTML = insights.map(i =>
+    `<li class="insight-item">${i}</li>`
+  ).join('');
+}
+
+document.getElementById('repoInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') analyze();
+});
+
+document.getElementById('tokenInput').addEventListener('input', e => {
+  const val = e.target.value.trim();
+  const statusEl = document.getElementById('tokenStatus');
+  if (!val) {
+    statusEl.textContent = '';
+  } else if (val.startsWith('ghp_') || val.startsWith('github_pat_')) {
+    statusEl.textContent = '✓ token set — 5,000 req/hr';
+    statusEl.style.color = 'var(--green, #3B6D11)';
+  } else {
+    statusEl.textContent = 'token format looks unexpected';
+    statusEl.style.color = 'var(--amber, #BA7517)';
+  }
+});
+</script>
+</body>
+</html>
