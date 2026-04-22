@@ -390,6 +390,7 @@
   <div class="header">
     <h1>CI Time Budget Analyzer</h1>
     <p>Fetch real workflow run data from any public GitHub repository and see where your pipeline time actually goes.</p>
+    <p>Alternatively, you can input a token and access private repositories or avoid rate limits.</p>
   </div>
 
   <div class="search-row">
@@ -411,6 +412,23 @@
     <input type="password" id="tokenInput" placeholder="GitHub personal access token (optional — paste to avoid rate limits)"
       style="flex:1; padding:8px 12px; font-size:13px; border:0.5px solid var(--border2); border-radius:var(--radius); background:var(--bg); color:var(--text); font-family:monospace; outline:none;" />
     <span id="tokenStatus" style="font-size:12px; color:var(--text3); white-space:nowrap;"></span>
+  </div>
+
+
+  <div id="orgBtnDiv" style="margin-bottom: 1rem;" hidden="true">
+    Access private repositories and organizations: <button id="orgsBtn" onclick="getOrgs()" >Get Github Orgs</button>
+  </div>
+  
+  <div class="run-table-wrap card" style="margin-bottom: 1.5rem;" hidden="true">
+    <div class="card-label">Github Orgs</div>
+    <div class="quick-btns" id="orgList">
+    </div>
+  </div>
+
+  <div class="run-table-wrap card" style="margin-bottom: 1.5rem;" hidden="true">
+    <div class="card-label">Github Repos</div>
+    <div class="quick-btns" id="repoList">
+    </div>
   </div>
 
   <div class="status" id="status"></div>
@@ -492,6 +510,42 @@ let histChart = null;
 let allWorkflows = [];
 let allRuns = [];
 let activeWfId = null;
+
+async function getOrgs() {
+  document.getElementById('orgsBtn').disabled = true;
+  setStatus('Fetching your organizations…');
+  try {
+    const data = await fetchJSON('https://api.github.com/user/orgs?per_page=100');
+    const orgs = data.map(o => o.login).sort();
+    if (orgs.length === 0) {
+      setStatus('No organizations found for your account.', true);
+    } else {
+      setStatus(`Found ${orgs.length} organizations.`);
+      document.getElementById('orgList').parentElement.hidden = false;
+      document.getElementById('orgList').innerHTML = orgs.map(o => `<button class="quick-btn" onclick="getRepos('${o}')">${o}</button>`).join('');
+      document.getElementById('repoList').parentElement.hidden = true;
+    }
+  } catch(e) {
+    setStatus('Error fetching organizations: ' + e.message, true);
+  }
+  document.getElementById('orgsBtn').disabled = false;
+}
+
+async function getRepos(slug) {
+  setStatus("Getting repos for " + slug + "…");
+    fetchJSON(`https://api.github.com/orgs/${slug}/repos?per_page=100`)
+      .then(data => {
+        const repos = data.map(r => r.full_name).sort();
+        if (repos.length === 0) {
+          setStatus('No repositories found for ' + slug, true);
+        } else {
+          setStatus('Found ' + repos.length + ' repositories for ' + slug);
+          document.getElementById('repoList').parentElement.hidden = false;
+          document.getElementById('repoList').innerHTML =  repos.map(r => `<button class="quick-btn" onclick="setRepo('${r}');analyze();">${r}</button>`).join('');
+        }
+      })
+      .catch(e => setStatus('Error fetching repositories: ' + e.message, true));
+}
 
 function setRepo(slug) {
   document.getElementById('repoInput').value = slug;
@@ -926,12 +980,15 @@ document.getElementById('tokenInput').addEventListener('input', e => {
   const statusEl = document.getElementById('tokenStatus');
   if (!val) {
     statusEl.textContent = '';
+    document.getElementById('orgBtnDiv').hidden = true;
   } else if (val.startsWith('ghp_') || val.startsWith('github_pat_')) {
     statusEl.textContent = '✓ token set — 5,000 req/hr';
     statusEl.style.color = 'var(--green, #3B6D11)';
+    document.getElementById('orgBtnDiv').hidden = false;
   } else {
     statusEl.textContent = 'token format looks unexpected';
     statusEl.style.color = 'var(--amber, #BA7517)';
+    document.getElementById('orgBtnDiv').hidden = true;
   }
 });
 </script>
